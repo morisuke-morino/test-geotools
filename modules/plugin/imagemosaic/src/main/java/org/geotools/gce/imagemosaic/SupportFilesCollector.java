@@ -18,11 +18,15 @@ package org.geotools.gce.imagemosaic;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.apache.commons.io.FilenameUtils;
@@ -104,6 +108,10 @@ public class SupportFilesCollector {
     /** Return supportFiles (if found) for the specified file */
     public List<File> getSupportFiles(String filePath) {
         LinkedHashSet<File> supportFiles = null;
+        // identities of the files already collected: on a case-insensitive file system the lower and
+        // upper case variants of an extension are the same file, and getCanonicalFile() does not
+        // always fold them (e.g. a Linux JVM on a case-insensitive mount)
+        Set<Object> fileKeys = new HashSet<>();
         String parent = FilenameUtils.getFullPath(filePath);
         String mainName = FilenameUtils.getName(filePath);
         String baseName = FilenameUtils.removeExtension(mainName);
@@ -111,6 +119,9 @@ public class SupportFilesCollector {
             String newFilePath = parent + baseName + extension;
             File file = new File(newFilePath);
             if (file.exists()) {
+                if (!fileKeys.add(fileKey(file))) {
+                    continue;
+                }
                 if (supportFiles == null) {
                     supportFiles = new LinkedHashSet<>();
                 }
@@ -124,5 +135,16 @@ public class SupportFilesCollector {
             }
         }
         return supportFiles == null ? null : new ArrayList<>(supportFiles);
+    }
+
+    /** The file system identity of the file (e.g. device and inode), or its canonical path when there is none. */
+    private static Object fileKey(File file) {
+        try {
+            Object key = Files.readAttributes(file.toPath(), BasicFileAttributes.class)
+                    .fileKey();
+            return key != null ? key : file.getCanonicalPath();
+        } catch (IOException e) {
+            return file.getAbsolutePath();
+        }
     }
 }

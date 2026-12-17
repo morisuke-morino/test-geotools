@@ -368,9 +368,15 @@ public class GeoPackageTest {
         Files.setPosixFilePermissions(hasIncompleteTransaction.getParent(), perms);
 
         // sanity check the geopackage and parent dir are readonly (this is important otherwise we aren't
-        // really testing the fix)
-        assertThat(Files.isWritable(hasIncompleteTransaction), is(false));
-        assertThat(Files.isWritable(hasIncompleteTransaction.getParent()), is(false));
+        // really testing the fix). Some file systems ignore POSIX permissions (e.g. a Docker Desktop
+        // bind mount of a macOS folder), in which case the test cannot run: restore and skip.
+        if (Files.isWritable(hasIncompleteTransaction) || Files.isWritable(hasIncompleteTransaction.getParent())) {
+            Set<PosixFilePermission> restore = new HashSet<>(perms);
+            restore.add(PosixFilePermission.OWNER_WRITE);
+            Files.setPosixFilePermissions(hasIncompleteTransaction.getParent(), restore);
+            Files.setPosixFilePermissions(hasIncompleteTransaction, restore);
+            Assume.assumeTrue("file system does not enforce read-only permissions", false);
+        }
 
         try {
             // open the with readonly set (true in arg4)

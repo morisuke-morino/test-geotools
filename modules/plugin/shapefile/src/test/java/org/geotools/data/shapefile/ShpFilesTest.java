@@ -123,10 +123,14 @@ public class ShpFilesTest {
         // skipScan is set. When testing on a Linux environment, the .shp.XML
         // won't be found since the mapping wasn't updated
         shpFiles = new ShpFiles(file, true);
-        File caseSensitiveFile = new File("TEST.TXT");
+        // Probe case sensitivity in the directory holding the shapefile, not the
+        // working directory: the two can be on different file systems (e.g. a
+        // case-insensitive macOS bind mount vs. a case-sensitive Linux /tmp).
+        File dir = file.getAbsoluteFile().getParentFile();
+        File caseSensitiveFile = new File(dir, "TEST.TXT");
         caseSensitiveFile.createNewFile();
         caseSensitiveFile.deleteOnExit();
-        File checkCaseFile = new File("test.txt");
+        File checkCaseFile = new File(dir, "test.txt");
         boolean isCaseSensitive = !checkCaseFile.exists();
         assertEquals(shpFiles.exists(SHP_XML), !isCaseSensitive);
     }
