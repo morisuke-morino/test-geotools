@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  エアギャップ用 Maven 設定 (コンテナ内 ~/.m2/settings.xml に配置される)
+  - offline=true : リモートリポジトリへアクセスしない (mvn -o と同等)
+  - 社内 Nexus/Artifactory 等のミラーがある場合は offline を false にし、
+    下の mirror をそのURLに書き換えて有効化する
+-->
+<settings xmlns="http://maven.apache.org/SETTINGS/1.2.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.2.0 https://maven.apache.org/xsd/settings-1.2.0.xsd">
+  <offline>true</offline>
+
+  <!--
+  <mirrors>
+    <mirror>
+      <id>internal</id>
+      <mirrorOf>*</mirrorOf>
+      <url>https://nexus.example.local/repository/maven-public/</url>
+    </mirror>
+  </mirrors>
+  -->
+
+  <profiles>
+    <profile>
+      <id>gitNative</id>
+      <properties>
+        <git.commit.useNative>true</git.commit.useNative>
+      </properties>
+    </profile>
+  </profiles>
+  <activeProfiles>
+    <activeProfile>gitNative</activeProfile>
+  </activeProfiles>
+</settings>

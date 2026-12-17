@@ -1,0 +1,45 @@
+// エアギャップ環境用 Dev Container 定義
+// 事前に .devcontainer/scripts/load-image.sh でイメージをロードしておくこと。
+// ここでは Dockerfile をビルドせず、ロード済みイメージをそのまま使う
+// (ビルドするとベースイメージや apt / Maven のダウンロードが必要になるため)。
+{
+  "name": "GeoTools (airgap)",
+  "image": "geotools-airgap-dev:latest",
+
+  "remoteUser": "vscode",
+  "containerUser": "vscode",
+  "workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
+
+  // features はネットワークからダウンロードするため使用しない
+  "features": {},
+
+  "containerEnv": {
+    "MAVEN_OPTS": "-Xmx4g"
+  },
+
+  "runArgs": [
+    // 念のためコンテナからの外部通信を遮断したい場合は次行を有効化
+    // "--network=none"
+  ],
+
+  "customizations": {
+    "vscode": {
+      // 拡張はイメージに事前インストール済み。ここに列挙すると
+      // Marketplace へ取りに行こうとしてエラーになるため空にしておく。
+      "extensions": [],
+      "settings": {
+        "java.configuration.updateBuildConfiguration": "automatic",
+        "java.import.maven.enabled": true,
+        "java.import.gradle.enabled": false,
+        "maven.executable.options": "-o",
+        "maven.settingsFile": "/home/vscode/.m2/settings.xml",
+        "java.configuration.maven.userSettings": "/home/vscode/.m2/settings.xml",
+        "java.jdt.ls.vmargs": "-XX:+UseParallelGC -XX:GCTimeRatio=4 -XX:AdaptiveSizePolicyWeight=90 -Dsun.zip.disableMemoryMapping=true -Xmx4G -Xms256m",
+        "extensions.autoCheckUpdates": false,
+        "extensions.autoUpdate": false,
+        "telemetry.telemetryLevel": "off",
+        "redhat.telemetry.enabled": false
+      }
+    }
+  }
+}

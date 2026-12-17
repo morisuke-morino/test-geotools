@@ -1,0 +1,9 @@
+# BuildKit は <Dockerfile名>.dockerignore を優先して使う
+# (ビルドコンテキストはリポジトリルート)
+.git
+**/target
+**/.spotless-index
+.devcontainer/dist
+.idea
+.vscode
+*.iml
