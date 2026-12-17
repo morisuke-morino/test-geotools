@@ -1,0 +1,77 @@
+# エアギャップ用 Dev Container イメージ (linux/amd64) をビルドし、
+# docker save した tar.gz と sha256 を GitHub Release に添付する。
+#
+# 実行: Actions タブ > "Devcontainer image release" > Run workflow
+#   または gh workflow run devcontainer-release.yml -f tag=devcontainer-amd64-v1
+name: Devcontainer image release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "リリースのタグ名 (なければ実行したコミットに作成)"
+        required: true
+        default: "devcontainer-amd64-v1"
+      vscode_commit:
+        description: "エアギャップ側 VS Code の commit id (code --version の 2 行目)"
+        required: true
+        default: "0958016b2af9f09bb4257e0df4a95e2f90590f9f"
+      uid:
+        description: "コンテナ内ユーザーの UID"
+        required: true
+        default: "1000"
+      gid:
+        description: "コンテナ内ユーザーの GID"
+        required: true
+        default: "1000"
+      mvn_args:
+        description: "prefetch ビルド時の追加 Maven 引数 (例: -Pjts)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      # GeoTools のフルビルドと 2GB 超のイメージでディスクが足りなくなるため、
+      # ランナーに入っている不要なツールを消して空きを作る
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune --all --force || true
+          df -h /
+
+      - uses: actions/checkout@v4
+
+      - name: Build image (linux/amd64) and export tar.gz
+        run: |
+          .devcontainer/scripts/build-image.sh \
+            --platform linux/amd64 \
+            --vscode-commit "${{ inputs.vscode_commit }}" \
+            --uid "${{ inputs.uid }}" --gid "${{ inputs.gid }}" \
+            --mvn-args "${{ inputs.mvn_args }}"
+          ls -la .devcontainer/dist
+
+      - name: Upload to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          FILES=(.devcontainer/dist/geotools-airgap-dev_latest-linux-amd64.tar.gz
+                 .devcontainer/dist/geotools-airgap-dev_latest-linux-amd64.tar.gz.sha256)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${FILES[@]}" --clobber
+          else
+            gh release create "$TAG" "${FILES[@]}" \
+              --target "$GITHUB_SHA" \
+              --title "GeoTools airgap dev container (linux/amd64)" \
+              --notes "エアギャップ用 Dev Container イメージ (linux/amd64)。
+          - VS Code commit: ${{ inputs.vscode_commit }}
+          - UID/GID: ${{ inputs.uid }}/${{ inputs.gid }}
+          - 取り込み: .devcontainer/scripts/load-image.sh geotools-airgap-dev_latest-linux-amd64.tar.gz"
+          fi
