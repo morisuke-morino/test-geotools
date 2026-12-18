@@ -176,9 +176,20 @@ COPY . /src
 #       ライブラリもダウンロードされる。
 ARG MVN_EXTRA_ARGS=""
 
-# Maven でビルドして、ライブラリを集める。3 つの段階に分かれている。
+# GeoTools 自身の成果物 (org/geotools 以下の SNAPSHOT jar や tests jar) を
+# イメージに残すかどうか。
+#   true  (既定) : 残す。エアギャップ側で「mvn install -pl <モジュール>」のように
+#                  一部のモジュールだけビルドしても、他モジュールの jar や
+#                  テスト用の tests jar (gt-main:tests など) が手元にあるので失敗しない。
+#   false        : 消す (以前の動作)。イメージは少し小さくなるが、エアギャップ側では
+#                  必ずルートで mvn install するか、-am を付ける必要がある。
+#                  付けないと「テストで使う gt-xxx:tests が見つからない」ため
+#                  ネットに取りに行こうとして失敗する。
+ARG KEEP_GEOTOOLS_ARTIFACTS=true
+
+# Maven でビルドして、ライブラリを集める。4 つの段階に分かれている。
 #
-# 【1】 mvn ... install
+# 【1】 mvn ... clean install
 #   GeoTools 全体をビルドする。ビルドの途中で必要なライブラリや Maven プラグインが
 #   すべてダウンロードされる。これが「集める」作業の本体。
 #     -B                       : バッチモード (色や対話なしで、ログ向けの出力にする)
@@ -187,16 +198,23 @@ ARG MVN_EXTRA_ARGS=""
 #     -Dtest=__none__          : 存在しないテスト名を指定して、テストを 1 つも実行しない。
 #     -Dsurefire.failIfNoSpecifiedTests=false
 #                              : 「指定したテストが見つからない」というエラーを出さない。
-#     ※ これでテストのコンパイルに必要なライブラリは集まる。ただし実行するテストが
-#       0 件だと、surefire はテスト実行用の部品 (JUnit プロバイダ) を
-#       ダウンロードしない (-DskipTests と同じ)。そこで【2'】で個別に取得する。
+#     clean                    : エアギャップ側で mvn clean install したときに
+#                                maven-clean-plugin がないと失敗するので、ここで取得しておく。
+#   ※ -DskipTests ではなく -Dtest=__none__ にしているのがポイント。
+#     -DskipTests でも test スコープの依存は解決されるが、-Dtest=__none__ なら
+#     テストのコンパイル + surefire の起動まで進むので、テスト側で使う
+#     ライブラリ・プラグインを取りこぼしにくい。
+#   ※ 実行するテストが 0 件だと surefire はテスト実行用の部品 (JUnit プロバイダ) を
+#     ダウンロードしないので、【3】で個別に取得する。
 #
 # 【2】 mvn ... dependency:resolve-plugins dependency:go-offline
 #   【1】で取りこぼしたものがあれば補う、念のための作業。
+#   go-offline は test スコープを含むすべての依存を解決する。
 #     -DexcludeReactor=true : GeoTools 自身のモジュールは対象外にする
-#     || true               : これが失敗しても全体を止めない (補助的な作業のため)
+#     || true               : これが失敗しても全体を止めない (補助的な作業のため。
+#                             取りこぼしがあれば後の【検証】ステップで必ず失敗する)
 #
-# 【2'】 mvn dependency:get (surefire の JUnit プロバイダ)
+# 【3】 mvn dependency:get (surefire の JUnit プロバイダ)
 #   surefire はテスト実行時に、使う JUnit に合わせたプロバイダを動的に取得する。
 #   これがないと、エアギャップ側で mvn install (テストあり) が
 #   「surefire-junit4:jar:3.5.3 ... in offline mode」で失敗する。
@@ -206,18 +224,16 @@ ARG MVN_EXTRA_ARGS=""
 #     junit-platform-launcher : JUnit 5 の実行に必要 (junit-bom 5.14.4 に合わせる)
 #   ※ pom.xml の surefire や junit-bom のバージョンを変えたら、ここも合わせること。
 #
-# 【3】 後片付け
-#   rm -rf .../org/geotools : 【1】でビルドした GeoTools 自身の成果物を消す。
-#                             ここで残すのは外部のライブラリだけで、GeoTools 本体は
-#                             エアギャップ側で自分でビルドする。
-#                             (残すと古いビルド結果が混ざって混乱のもとになる)
+# 【4】 後片付け
+#   rm -rf .../org/geotools : KEEP_GEOTOOLS_ARTIFACTS=false のときだけ、
+#                             【1】でビルドした GeoTools 自身の成果物を消す。
 #   *.lastUpdated           : ダウンロードに失敗した記録のファイル。残っていると
 #                             Maven が「前に失敗した」と判断してしまうので消す。
 #   resolver-status.properties : 最後に更新を確認した時刻などの記録。不要なので消す。
 RUN mvn -B -ntp -Dmaven.repo.local=${M2_PREFETCH} \
         -Dtest=__none__ -Dsurefire.failIfNoSpecifiedTests=false \
         ${MVN_EXTRA_ARGS} \
-        install \
+        clean install \
  && (mvn -B -ntp -Dmaven.repo.local=${M2_PREFETCH} \
         dependency:resolve-plugins dependency:go-offline -DexcludeReactor=true \
         ${MVN_EXTRA_ARGS} || true) \
@@ -228,7 +244,29 @@ RUN mvn -B -ntp -Dmaven.repo.local=${M2_PREFETCH} \
       mvn -B -ntp -Dmaven.repo.local=${M2_PREFETCH} \
           org.apache.maven.plugins:maven-dependency-plugin:3.8.1:get -Dartifact=$a || exit 1 ; \
     done \
- && rm -rf ${M2_PREFETCH}/org/geotools \
+ && if [ "${KEEP_GEOTOOLS_ARTIFACTS}" != "true" ]; then rm -rf ${M2_PREFETCH}/org/geotools; fi \
+ && find ${M2_PREFETCH} -name '*.lastUpdated' -delete \
+ && find ${M2_PREFETCH} -name 'resolver-status.properties' -delete
+
+# 【検証】エアギャップ環境と同じ条件で mvn clean install -DskipTests を実行する。
+#   RUN --network=none : この RUN だけネットワークを完全に切って実行する
+#                        (= エアギャップ環境の再現)。
+#   -s settings-offline.xml : エアギャップ側の ~/.m2/settings.xml と同じ設定
+#                             (offline=true) を使う。
+#   ここで「... in offline mode」や「Could not resolve dependencies」で失敗したら、
+#   集めたライブラリに足りないものがあるということ。イメージは作られないので、
+#   壊れたイメージをエアギャップ側へ持ち込んでしまうことを防げる。
+#   エラーに出た artifact を【3】の dependency:get の一覧に追加して再ビルドする。
+#   VERIFY_OFFLINE=false にするとこの検証を省略する (ビルド時間の短縮用)。
+ARG VERIFY_OFFLINE=true
+RUN --network=none \
+    if [ "${VERIFY_OFFLINE}" != "true" ]; then echo "skip offline verification"; exit 0; fi \
+ && mvn -B -ntp -Dmaven.repo.local=${M2_PREFETCH} \
+        -s /src/.devcontainer/settings-offline.xml \
+        -DskipTests \
+        ${MVN_EXTRA_ARGS} \
+        clean install \
+ && if [ "${KEEP_GEOTOOLS_ARTIFACTS}" != "true" ]; then rm -rf ${M2_PREFETCH}/org/geotools; fi \
  && find ${M2_PREFETCH} -name '*.lastUpdated' -delete \
  && find ${M2_PREFETCH} -name 'resolver-status.properties' -delete
 

@@ -14,6 +14,9 @@
 #   --uid <uid> --gid <gid>  コンテナ内ユーザーの UID/GID (default: 1000)
 #   --tag <tag>           イメージタグ (default: geotools-airgap-dev:latest)
 #   --mvn-args "<args>"   prefetch ビルド時の追加 Maven 引数 (例: "-Pjts")
+#   --drop-gt-artifacts   GeoTools 自身の SNAPSHOT (org/geotools) をイメージに含めない
+#                         (エアギャップ側では必ずルートで、または -am 付きでビルドすること)
+#   --no-verify           ビルド中のオフライン検証 (mvn -o clean install -DskipTests) を省略する
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -27,6 +30,8 @@ WITH_VSCODE=1
 USER_UID=1000
 USER_GID=1000
 MVN_EXTRA_ARGS=""
+KEEP_GEOTOOLS_ARTIFACTS=true
+VERIFY_OFFLINE=true
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -37,7 +42,9 @@ while [[ $# -gt 0 ]]; do
     --gid) USER_GID="$2"; shift 2 ;;
     --tag) TAG="$2"; shift 2 ;;
     --mvn-args) MVN_EXTRA_ARGS="$2"; shift 2 ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    --drop-gt-artifacts) KEEP_GEOTOOLS_ARTIFACTS=false; shift ;;
+    --no-verify) VERIFY_OFFLINE=false; shift ;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 1 ;;
   esac
 done
@@ -61,6 +68,8 @@ DOCKER_BUILDKIT=1 docker build \
   --build-arg USER_UID="${USER_UID}" \
   --build-arg USER_GID="${USER_GID}" \
   --build-arg MVN_EXTRA_ARGS="${MVN_EXTRA_ARGS}" \
+  --build-arg KEEP_GEOTOOLS_ARTIFACTS="${KEEP_GEOTOOLS_ARTIFACTS}" \
+  --build-arg VERIFY_OFFLINE="${VERIFY_OFFLINE}" \
   --tag "${TAG}" \
   --load \
   "${REPO_ROOT}"

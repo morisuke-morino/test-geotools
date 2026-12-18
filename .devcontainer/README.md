@@ -157,8 +157,13 @@ mvn install -pl modules/library/main -am \
 - **VS Code の commit id はホストとイメージで一致している必要があります。**
   ずれていると、Dev Containers が VS Code Server をダウンロードしようとして失敗します。
   エアギャップ側の VS Code を更新したら、イメージも作り直してください。
-- イメージに入れているのは外部の依存だけです。GeoTools 自身の SNAPSHOT (`org/geotools`) は取り除いてあるので、
-  まず一度ルートで `mvn install` してください。
+- イメージには外部の依存 (test スコープを含む) に加えて、GeoTools 自身の SNAPSHOT (`org/geotools`、tests jar を含む) も入っています。
+  そのため `-pl` で一部のモジュールだけビルドしても、テスト用の依存を取りに行って失敗することはありません。
+  `build-image.sh --drop-gt-artifacts` で作ったイメージでは `org/geotools` を取り除いているので、
+  まず一度ルートで `mvn install` するか、`-am` を付けてください。
+- イメージのビルドの最後に、ネットワークを切った状態 (`RUN --network=none`) で
+  `mvn clean install -DskipTests` を実行して、エアギャップ環境でビルドが通ることを確認しています。
+  依存が足りなければイメージのビルド自体が失敗します (`--no-verify` で省略可)。
 - 依存を取り込むときにテストは実行していません (surefire のプロバイダの解決だけしています)。
   テストの一部は外部の URL (OGC のスキーマ、WMS など) を参照するので、エアギャップ環境では失敗することがあります。
   `-Ponline` や `-Pextensive.tests` などのプロファイルは、取り込みもしていないので使えません。
