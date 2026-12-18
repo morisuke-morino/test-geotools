@@ -1,0 +1,41 @@
+# GitLab CI: .devcontainer/Dockerfile で作ったイメージの中で GeoTools をビルドする
+#
+#   build-image : 開発イメージをビルドして、このプロジェクトの Container Registry に push する
+#   build       : そのイメージを使って mvn install -DskipTests を実行する
+
+stages:
+  - image
+  - build
+
+# 1) 開発イメージのビルドと push
+#    イメージのビルド中に GeoTools のフルビルド (依存の取り込み) が走るため時間がかかる。
+#    そのため Dockerfile や pom.xml が変わったときだけ実行する。
+#    docker-in-docker を使うので、Runner は privileged 設定が必要。
+build-image:
+  stage: image
+  image: docker:27
+  services:
+    - docker:27-dind
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  rules:
+    - changes:
+        - .devcontainer/**/*
+        - "**/pom.xml"
+  script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    # VSCODE_COMMIT を渡さないので VS Code Server は入らない (CI では不要)
+    - docker build --file .devcontainer/Dockerfile --target final --tag "$CI_REGISTRY_IMAGE/geotools-dev:latest" .
+    - docker push "$CI_REGISTRY_IMAGE/geotools-dev:latest"
+
+# 2) 開発イメージの中で Maven ビルド
+#    イメージの ~/.m2/settings.xml が offline=true なので、依存はイメージ内のものだけを使う。
+build:
+  stage: build
+  image: $CI_REGISTRY_IMAGE/geotools-dev:latest
+  before_script:
+    # イメージは vscode ユーザー (UID 1000) で動くが、Runner がチェックアウトした
+    # ファイルは root の持ち物なので、書き込めるように持ち主を変える
+    - sudo chown -R "$(id -u):$(id -g)" "$CI_PROJECT_DIR"
+  script:
+    - mvn install -DskipTests
