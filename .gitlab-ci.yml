@@ -1,6 +1,14 @@
-# .devcontainer/Dockerfile で作ったイメージ (事前に Container Registry へ push しておく) でビルドする
+# .devcontainer/Dockerfile と同じ土台 (Java 17 + Maven 3.9.9) で、依存はオンラインから取得してビルドする
 build:
-  image: $CI_REGISTRY_IMAGE/geotools-dev:latest
+  image: maven:3.9.9-eclipse-temurin-17
+  variables:
+    # ダウンロードした依存をプロジェクト内に置き、下の cache で次回以降に使い回す
+    MAVEN_OPTS: "-Xmx2g -Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository"
+  cache:
+    key: maven
+    paths:
+      - .m2/repository
+  before_script:
+    - apt-get update && apt-get install -y --no-install-recommends git
   script:
-    - sudo chown -R vscode:vscode .   # チェックアウトしたファイルを vscode ユーザーが書けるようにする
-    - mvn install -DskipTests
+    - mvn -B install -DskipTests
